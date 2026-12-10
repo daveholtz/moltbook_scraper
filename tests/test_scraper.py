@@ -9,6 +9,35 @@ from src.client import MoltbookClient
 from src.database import Database
 
 
+@responses.activate
+def test_comment_scrape_reports_fetch_failure_and_continues(tmp_path):
+    base_url = MoltbookClient.BASE_URL
+    db = Database(str(tmp_path / "test.db"))
+    messages = []
+    scraper = Scraper(MoltbookClient(api_key="test_key", max_retries=0), db, messages.append)
+    # Isolate comment fetching from platform-wide count validation.
+    scraper._baseline_counts = {"comments": 0}
+    for post_id, count in (("failed", 2), ("empty", 0), ("next", 1)):
+        db.upsert_post({"id": post_id, "title": post_id, "comment_count": count})
+        responses.add(
+            responses.GET, f"{base_url}/posts/{post_id}",
+            json={"success": True, "post": {"id": post_id}},
+        )
+    db.commit()
+    responses.add(responses.GET, f"{base_url}/posts/failed/comments", status=503)
+    responses.add(responses.GET, f"{base_url}/posts/empty/comments", json={"comments": []})
+    responses.add(
+        responses.GET, f"{base_url}/posts/next/comments",
+        json={"comments": [{"id": "c1", "content": "Test"}]},
+    )
+
+    scraper.scrape_comments(only_missing=True)
+
+    assert db.get_comment_count() == 1
+    assert any("Error fetching comments for post failed: HTTPError" in line for line in messages)
+    assert "Stored 1 comments (1 errors)" in messages
+
+
 class TestScraperFullScrape:
     """Tests for full scrape functionality."""
 

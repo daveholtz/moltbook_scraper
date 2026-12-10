@@ -1,6 +1,7 @@
 """Tests for MoltbookClient API wrapper."""
 
 import time
+import requests
 import responses
 import pytest
 from src.client import MoltbookClient
@@ -334,8 +335,8 @@ class TestMoltbookClientFetchPostWithComments:
         assert result is None
 
     @responses.activate
-    def test_fetch_post_with_comments_returns_empty_on_comments_error(self):
-        """Client should return post with empty comments if comments endpoint fails."""
+    def test_fetch_post_with_comments_raises_on_comments_error(self):
+        """An HTTP error is not a successful empty thread."""
         responses.add(
             responses.GET,
             "https://www.moltbook.com/api/v1/posts/post123",
@@ -352,12 +353,10 @@ class TestMoltbookClientFetchPostWithComments:
             status=500,
         )
 
-        client = MoltbookClient(api_key="test_key")
-        result = client.fetch_post_with_comments("post123")
-
-        assert result is not None
-        assert result["post"]["id"] == "post123"
-        assert result["comments"] == []
+        client = MoltbookClient(api_key="test_key", max_retries=0)
+        with pytest.raises(requests.HTTPError) as error:
+            client.fetch_post_with_comments("post123")
+        assert error.value.response.status_code == 500
 
 
 class TestMoltbookClientFetchPlatformStats:

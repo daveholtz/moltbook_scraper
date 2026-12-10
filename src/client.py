@@ -353,6 +353,7 @@ class MoltbookClient:
         """Fetch a post with its comments. Returns None if not found.
 
         Comments are fetched from the separate /posts/{id}/comments endpoint.
+        Request errors propagate so callers can distinguish them from empty threads.
         """
         # Fetch post
         response = self._request(
@@ -366,18 +367,12 @@ class MoltbookClient:
         if not data.get("success", False):
             return None
 
-        # Fetch comments from separate endpoint
-        comments = []
-        try:
-            comments_response = self._request(
-                "GET",
-                f"{self.BASE_URL}/posts/{post_id}/comments"
-            )
-            if comments_response.status_code == 200:
-                comments_data = comments_response.json()
-                comments = comments_data.get("comments", [])
-        except Exception:
-            pass  # Return post with empty comments if comments fetch fails
+        comments_response = self._request(
+            "GET",
+            f"{self.BASE_URL}/posts/{post_id}/comments",
+        )
+        comments_response.raise_for_status()
+        comments = comments_response.json().get("comments", [])
 
         return {
             "post": data.get("post"),
